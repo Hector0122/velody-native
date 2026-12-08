@@ -4,5 +4,6 @@ Name=Velody (nativo)
 Comment=Practica sobre stems separados, graba y usa plugins
 Exec=sh -c 'if command -v pw-jack >/dev/null; then exec pw-jack velody-native; else exec velody-native; fi'
 Icon=velody-native
+StartupWMClass=Velody
 Categories=AudioVideo;Audio;Music;
 Terminal=false
