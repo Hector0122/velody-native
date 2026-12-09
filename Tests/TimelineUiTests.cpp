@@ -318,3 +318,23 @@ struct TimelineZoomUiTests : UnitTest
 };
 
 static TimelineZoomUiTests timelineZoomUiTests;
+
+struct FadeInUiTests : UnitTest
+{
+    FadeInUiTests() : UnitTest ("Song view fade-in") {}
+
+    void runTest() override
+    {
+        beginTest ("a new view faded in keeps its place once the fade ends (it used to end 0x0: heard, not seen)");
+        Component parent, view;
+        parent.setBounds (0, 0, 800, 600);
+        parent.addAndMakeVisible (view);
+        VelodyUi::fadeInAt (view, { 0, 120, 800, 400 }, 60);
+        MessageManager::getInstance()->runDispatchLoopUntil (400);
+        expect (view.getBounds() == Rectangle<int> (0, 120, 800, 400), view.getBounds().toString());
+        expectEquals (view.getAlpha(), 1.0f);
+        expect (view.isVisible());
+    }
+};
+
+static FadeInUiTests fadeInUiTests;

@@ -1223,12 +1223,11 @@ private:
         editComponent->getEditViewState().showWaveDevices = true;
         editComponent->getEditViewState().showMidiDevices = true;
         addAndMakeVisible (*editComponent);
-        editComponent->setAlpha (0.0f);
-        Desktop::getInstance().getAnimator().fadeIn (editComponent.get(), 260);
         fitViewToSong();
         SongEdit::setMixPan (*edit, mixPanPreference());
         mixer.setEdit (edit.get());
         resized();
+        VelodyUi::fadeInAt (*editComponent, editComponent->getBounds(), 260); // after resized(): see fadeInAt
         refreshButtons();
     }
 

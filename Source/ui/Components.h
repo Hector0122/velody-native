@@ -340,6 +340,16 @@ namespace VelodyUi
     inline std::function<void()> onMonitorOn;
     inline std::function<void (te::MidiClip&)> onEditMidiClip; // double-click on a MIDI clip
     inline std::function<void (te::Track::Ptr)> onAddEffect;    // «+ Efecto»: the search window (PluginPicker.h)
+
+    // Shows `c` at `bounds` with a fade. Bounds first: when the fade ends, JUCE's animator puts back the
+    // bounds `c` had when it started, so a new song's view faded in before its layout ended up 0×0
+    // (the song played, the lanes didn't show).
+    inline void fadeInAt (Component& c, Rectangle<int> bounds, int ms)
+    {
+        c.setBounds (bounds);
+        c.setAlpha (0.0f);
+        Desktop::getInstance().getAnimator().fadeIn (&c, ms);
+    }
 }
 
 // Velody: seconds ruler over the lanes; a click moves the playhead there.
