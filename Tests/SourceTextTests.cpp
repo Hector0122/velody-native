@@ -35,6 +35,15 @@ struct SourceTextTests : UnitTest
             }
         }
         expectGreaterThan (checked, 500);
+
+        // JUCE uses getApplicationName() as the window's WM_CLASS; the dock finds our icon by matching it.
+        beginTest ("the packaged .desktop's StartupWMClass is the window's class");
+        const auto app = source.getChildFile ("Main.cpp").loadFileAsString()
+                             .fromFirstOccurrenceOf ("getApplicationName()", false, false)
+                             .fromFirstOccurrenceOf ("return \"", false, false).upToFirstOccurrenceOf ("\"", false, false);
+        StringArray desktop;
+        source.getSiblingFile ("packaging/velody-native.desktop").readLines (desktop);
+        expect (app.isNotEmpty() && desktop.contains ("StartupWMClass=" + app), "window class: " + app);
     }
 };
 
