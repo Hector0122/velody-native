@@ -279,16 +279,103 @@ struct CloudUiTests : UnitTest
         auto after1 = listNow (c1);
         expect (after1.songs.size() == 1 && after1.songs[0].state == Cloud::State::local);
 
+        // Waits for a controller callback that reports failures as a list.
+        auto waitFailures = [&] (std::function<void (std::function<void (const StringArray&)>)> start)
+        {
+            std::optional<StringArray> failed;
+            start ([&] (const StringArray& f) { failed = f; });
+            expect (waitFor ([&] { return failed.has_value(); }, 30000));
+            expectEquals (failed.value_or (StringArray { "timeout" }).joinIntoString ("|"), String());
+        };
+        auto entryNamed = [&] (const Listing& l, const String& name)
+        {
+            for (auto& e : l.songs)
+                if (e.name == name)
+                    return e;
+            expect (false, "no song " + name);
+            return Cloud::Entry {};
+        };
+
+        beginTest ("menu -> Descargar todas: every cloud-only song lands on the other laptop, one after another");
+        write (lib1.getChildFile ("Caifanes - Viento (Official Audio)/vocals.mp3"), String::repeatedString ("v", 3000));
+        write (lib1.getChildFile ("Caifanes - Viento (Official Audio)/.velody"), R"({"bpm":88,"updatedAt":2000})");
+        write (lib1.getChildFile ("Fobia - Veneno vil/bass.mp3"), String::repeatedString ("b", 2000));
+        m = songsMenu (listNow (c1), "", false, false, lib1, [&] (const Action& a) { handle (c1, a); });
+        click (m, String (u8"Subir a la nube las 3 canciones"));
+        auto lib3 = tmp.getChildFile ("lib3");
+        lib3.createDirectory();
+        Controller c3 (lib3, settingsFile);
+        auto l3 = listNow (c3);
+        expect (l3.songs.size() == 3 && std::all_of (l3.songs.begin(), l3.songs.end(), [] (auto& e) { return e.state == Cloud::State::cloud; }));
+        statuses.clear();
+        c3.onStatus = [&] (const String& s) { statuses.add (s); };
+        m = songsMenu (l3, "", false, false, lib3, [&] (const Action& a)
+        {
+            expect (a.kind == Action::downloadAll);
+            std::vector<Cloud::Entry> all;
+            for (auto& e : l3.songs)
+                if (e.state == Cloud::State::cloud)
+                    all.push_back (e);
+            std::optional<int> got;
+            c3.downloadAll (all, [&] (int n, const StringArray& failed) { got = n; expect (failed.isEmpty(), failed.joinIntoString ("|")); });
+            expect (waitFor ([&] { return got.has_value(); }, 30000));
+            expectEquals (got.value_or (-1), 3);
+        });
+        click (m, String (u8"Descargar las 3 canciones que solo están en la nube"));
+        expectEquals (lib3.getChildFile ("Fobia - Veneno vil/bass.mp3").loadFileAsString(), String::repeatedString ("b", 2000));
+        expectEquals ((int) SongMeta::read (lib3.getChildFile ("Caifanes - Viento (Official Audio)"))["bpm"], 88);
+        l3 = listNow (c3);
+        expect (std::all_of (l3.songs.begin(), l3.songs.end(), [] (auto& e) { return e.state == Cloud::State::synced; }));
+        expect (statuses.joinIntoString ("|").contains ("Descargando 3 canciones"), statuses.joinIntoString ("|"));
+
+        beginTest ("rename a song here: its .velody keeps it, the cloud gets it, the other laptop sees it");
+        auto fobia = entryNamed (listNow (c1), "Fobia - Veneno vil");
+        waitFailures ([&] (auto done) { c1.rename ({ fobia }, String ("Fobia"), String ("Veneno Vil (en vivo)"), done); });
+        expectEquals (SongMeta::read (lib1.getChildFile ("Fobia - Veneno vil"))["title"].toString(), String ("Veneno Vil (en vivo)"));
+        expectEquals (cloudState()[Identifier (fobia.cloudId)]["meta"]["title"].toString(), String ("Veneno Vil (en vivo)"));
+        expectEquals (entryNamed (listNow (c1), "Fobia - Veneno vil").title, String ("Veneno Vil (en vivo)"));
+        expect (lib1.getChildFile ("Fobia - Veneno vil").isDirectory()); // the folder keeps its name
+        bool pulled = false;
+        c3.syncMetaOnOpen (entryNamed (listNow (c3), "Fobia - Veneno vil"), [&] { pulled = true; });
+        expect (waitFor ([&] { return pulled; }));
+        expectEquals (entryNamed (listNow (c3), "Fobia - Veneno vil").title, String ("Veneno Vil (en vivo)"));
+
+        beginTest ("rename a song that's only in the cloud: the cloud gets it (its analysis kept) and the list shows it");
+        auto lib4 = tmp.getChildFile ("lib4");
+        lib4.createDirectory();
+        Controller c4 (lib4, settingsFile);
+        auto viento = entryNamed (listNow (c4), "Caifanes - Viento (Official Audio)");
+        expect (viento.state == Cloud::State::cloud && viento.title.isEmpty());
+        waitFailures ([&] (auto done) { c4.rename ({ viento }, String ("Caifanes"), String ("Viento"), done); });
+        auto cloudMeta = cloudState()[Identifier (viento.cloudId)]["meta"];
+        expectEquals (cloudMeta["title"].toString(), String ("Viento"));
+        expectEquals ((int) cloudMeta["bpm"], 88);
+        viento = entryNamed (listNow (c4), "Caifanes - Viento (Official Audio)");
+        expect (viento.state == Cloud::State::cloud);
+        expectEquals (CloudUi::cleanName (viento), String ("Caifanes - Viento"));
+        std::optional<int> got;
+        c4.downloadAll ({ viento }, [&] (int n, const StringArray&) { got = n; });
+        expect (waitFor ([&] { return got.has_value(); }, 30000));
+        expectEquals (SongMeta::read (lib4.getChildFile ("Caifanes - Viento (Official Audio)"))["title"].toString(), String ("Viento"));
+
+        beginTest ("assign an artist to several: only the artist changes, each keeps its title");
+        auto here = listNow (c1);
+        auto song1 = entryNamed (here, "Song"), cai = entryNamed (here, "Caifanes - Viento (Official Audio)");
+        waitFailures ([&] (auto done) { c1.rename ({ song1, cai }, String ("Varios"), std::nullopt, done); });
+        here = listNow (c1);
+        expectEquals (CloudUi::cleanName (entryNamed (here, "Song")), String ("Varios - Song"));
+        expectEquals (CloudUi::cleanName (entryNamed (here, "Caifanes - Viento (Official Audio)")), String ("Varios - Viento"));
+
         beginTest ("cloud unreachable: the menu still lists local songs and says it's offline");
         Cloud::Settings { "http://127.0.0.1:1", "tok", true }.save (settingsFile);
         auto lo = listNow (c1);
-        expect (lo.offline && lo.songs.size() == 1);
+        expect (lo.offline && lo.songs.size() == 3);
         expect (item (songsMenu (lo, "", false, false, lib1, {}), String (u8"Nube sin conexión")).has_value());
 
         beginTest ("cloud off: plain local list, no network");
         Cloud::Settings {}.save (settingsFile);
         auto offList = listNow (c1);
-        expect (! offList.enabled && offList.songs.size() == 1);
+        expect (! offList.enabled && offList.songs.size() == 3);
         expect (item (songsMenu (offList, "", false, false, lib1, {}), String (u8"Nube… (apagada)")).has_value());
 
         server.terminate();

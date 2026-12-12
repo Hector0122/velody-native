@@ -20,6 +20,35 @@ namespace Cloud
         String cloudId;
         std::optional<Library::Song> local; // set unless cloud-only
         int64 sizeBytes = 0;
+        String artist, title; // what the user named it (.velody "artist"/"title"); empty = read from the name
+    };
+
+    // The names the user gave, by cloudId, kept in <library>/.names.json so a song that's only in the
+    // cloud still shows them (the cloud's song list carries no metadata).
+    struct Names
+    {
+        static File file (const File& root) { return root.getChildFile (".names.json"); }
+
+        static var load (const File& root)
+        {
+            auto v = JSON::parse (file (root));
+            return v.isObject() ? v : var (new DynamicObject());
+        }
+
+        static void set (var& names, const String& cloudId, const String& artist, const String& title)
+        {
+            if (auto* o = names.getDynamicObject())
+            {
+                if (artist.isEmpty() && title.isEmpty())
+                    return o->removeProperty (cloudId);
+                DynamicObject::Ptr n = new DynamicObject();
+                n->setProperty ("artist", artist);
+                n->setProperty ("title", title);
+                o->setProperty (cloudId, var (n.get()));
+            }
+        }
+
+        static void save (const File& root, const var& names) { file (root).replaceWithText (JSON::toString (names)); }
     };
 
     // A song name/id from the cloud becomes a folder name here: plain names only.
@@ -167,6 +196,28 @@ namespace Cloud
 
             l.songs = merge (local, ids, cloud);
 
+            // The names the user gave: from each song's .velody here, from .names.json for cloud-only ones.
+            auto names = Names::load (root);
+            const auto before = JSON::toString (names);
+            for (auto& e : l.songs)
+            {
+                if (e.local)
+                {
+                    auto meta = SongMeta::read (e.local->dir);
+                    e.artist = meta["artist"].toString();
+                    e.title = meta["title"].toString();
+                    if (isSongId (e.cloudId))
+                        Names::set (names, e.cloudId, e.artist, e.title);
+                }
+                else if (auto n = names[Identifier (e.cloudId)]; n.isObject())
+                {
+                    e.artist = n["artist"].toString();
+                    e.title = n["title"].toString();
+                }
+            }
+            if (JSON::toString (names) != before)
+                Names::save (root, names);
+
             // Songs matched by name get their cloudId saved, so later actions use the existing copy.
             for (int i = 0; i < local.size(); ++i)
                 if (ids[i].isEmpty())
@@ -287,6 +338,53 @@ namespace Cloud
             catch (...)
             {
                 return MetaSync::skipped;
+            }
+        }
+
+        // The user's artist/title for a song (empty = read from the name; nullopt = leave as is). Here: into
+        // .velody, then pushed to the cloud if it's there (offline: the next open pushes it). Only in the
+        // cloud: into the cloud's metadata. Either way also .names.json.
+        void rename (const Entry& e, const std::optional<String>& artist, const std::optional<String>& title)
+        {
+            NamedValueSet p;
+            if (artist) p.set ("artist", artist->trim());
+            if (title)  p.set ("title", title->trim());
+
+            if (e.local)
+            {
+                if (e.state == State::synced)
+                    syncMetaOnOpen (e); // the cloud's newer names/analysis first, so the push below doesn't undo them
+                if (! SongMeta::update (e.local->dir, p))
+                    throw Error ("No se pudo guardar el nombre en " + e.local->dir.getFullPathName(), 0);
+                if (e.state == State::synced)
+                    syncMetaOnOpen (e);
+            }
+            else
+            {
+                auto c = requireClient();
+                if (! isSongId (e.cloudId))
+                    throw Error (String (u8"Esa canción no está en la nube"), 0);
+                for (int attempt = 0;; ++attempt)
+                {
+                    auto remote = c->getMeta (e.cloudId);
+                    DynamicObject::Ptr meta = remote && remote->meta.isObject() ? remote->meta.getDynamicObject()->clone().release() : new DynamicObject();
+                    for (auto& kv : p)
+                        meta->setProperty (kv.name, kv.value);
+                    const auto at = jmax (Time::currentTimeMillis(), (remote ? remote->updatedAt : 0) + 1);
+                    if (c->putMeta (e.cloudId, var (meta.get()), at).ok)
+                        break;
+                    if (attempt == 2) // someone else kept saving in between
+                        throw Error (String (u8"No se pudo guardar el nombre en la nube"), 0);
+                }
+            }
+
+            if (isSongId (e.cloudId))
+            {
+                auto names = Names::load (root);
+                const auto cur = names[Identifier (e.cloudId)];
+                Names::set (names, e.cloudId, artist ? artist->trim() : (e.local ? e.artist : cur["artist"].toString()),
+                                              title ? title->trim() : (e.local ? e.title : cur["title"].toString()));
+                Names::save (root, names);
             }
         }
 

@@ -1290,14 +1290,25 @@ private:
             if (auto* w = searchWindow.getComponent())
                 w->exitModalState (0);
             songAction ({ e.state == Cloud::State::cloud ? CloudUi::Action::download : CloudUi::Action::open, e });
-        });
-        panel->setSongs (cloud.localListing().songs);
-        if (cloud.active() && ! cloud.busy())
-            cloud.list ([sp = SafePointer<SongSearch::Panel> (panel)] (const CloudUi::Listing& l)
+        },
+        [this] (const std::vector<Cloud::Entry>& songs) { downloadSeveral (songs); },
+        [this] (const std::vector<Cloud::Entry>& songs, std::optional<String> artist, std::optional<String> title)
+        {
+            if (searchPanel != nullptr)
+                searchPanel->setBusy (true);
+            cloud.rename (songs, artist, title, [this] (const StringArray& failed)
             {
-                if (sp != nullptr && ! l.offline)
-                    sp->setSongs (l.songs);
+                refreshSearch();
+                if (! failed.isEmpty())
+                    AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "No se pudieron guardar algunos nombres",
+                                                      failed.joinIntoString ("\n"));
             });
+        });
+        searchPanel = panel;
+        panel->setSongs (cloud.localListing().songs);
+        panel->setBusy (cloud.busy());
+        if (cloud.active() && ! cloud.busy())
+            refreshSearch();
 
         DialogWindow::LaunchOptions o;
         o.dialogTitle = String (u8"Buscar canción");
@@ -1311,6 +1322,43 @@ private:
     }
 
     Component::SafePointer<DialogWindow> searchWindow;
+    Component::SafePointer<SongSearch::Panel> searchPanel;
+
+    // The search window's list again, after a download or a rename.
+    void refreshSearch()
+    {
+        refreshButtons();
+        if (searchPanel == nullptr)
+            return;
+        searchPanel->setBusy (cloud.busy());
+        if (cloud.busy())
+            return;
+        cloud.list ([this] (const CloudUi::Listing& l)
+        {
+            if (searchPanel != nullptr)
+            {
+                searchPanel->setSongs (l.offline ? cloud.localListing().songs : l.songs);
+                searchPanel->setBusy (cloud.busy());
+            }
+        });
+    }
+
+    // «Descargar las N de la nube» (search window or Canciones menu): one after another, nothing opens.
+    void downloadSeveral (const std::vector<Cloud::Entry>& songs)
+    {
+        if (songs.empty() || cloud.busy())
+            return;
+        if (searchPanel != nullptr)
+            searchPanel->setBusy (true);
+        cloud.downloadAll (songs, [this] (int downloaded, const StringArray& failed)
+        {
+            refreshSearch();
+            if (! failed.isEmpty())
+                return AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon,
+                                                         "Se descargaron " + String (downloaded) + String (u8"; fallaron:"), failed.joinIntoString ("\n"));
+            status.setText ("Descargadas de la nube: " + SongSearch::songsText (downloaded), dontSendNotification);
+        });
+    }
 
     // "Hay una versión nueva": a button on the top row when GitHub has a newer .deb.
     TextButton updateButton;
@@ -1511,6 +1559,14 @@ private:
             case A::openEmpty:       return showNewProject();
             case A::open:            return openSong (a.entry);
             case A::download:        return downloadAndOpen (a.entry);
+            case A::downloadAll:
+            {
+                std::vector<Cloud::Entry> songs;
+                for (auto& e : listing.songs)
+                    if (e.state == Cloud::State::cloud)
+                        songs.push_back (e);
+                return downloadSeveral (songs);
+            }
             case A::upload:          return uploadSong (a.entry.name);
             case A::uploadAll:       return uploadAllLocal();
             case A::removeCurrent:   return confirmRemoveCurrentSong (a.entry);
