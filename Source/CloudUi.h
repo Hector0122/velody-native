@@ -3,6 +3,7 @@
 #include <atomic>
 #include <thread>
 #include "CloudSync.h"
+#include "SongMatch.h"
 
 // The cloud sync UI pieces, kept out of Main.cpp so tests can drive them: a controller that runs one
 // cloud operation at a time off the message thread, the "Canciones" menu with sync states, and the
@@ -24,15 +25,51 @@ namespace CloudUi
         return String (v, v >= 10.0 ? 0 : 1) + " " + units[i];
     }
 
-    inline String songLabel (const Cloud::Entry& e)
+    // `text`: what names the song (the raw folder name unless given).
+    inline String songLabel (const Cloud::Entry& e, const String& text = {})
     {
+        const auto t = text.isNotEmpty() ? text : e.name;
         switch (e.state)
         {
-            case Cloud::State::synced: return String (u8"✓ ") + e.name;
-            case Cloud::State::cloud:  return String (u8"☁ ") + e.name + (e.sizeBytes > 0 ? "  (" + formatBytes (e.sizeBytes) + ")" : String());
+            case Cloud::State::synced: return String (u8"✓ ") + t;
+            case Cloud::State::cloud:  return String (u8"☁ ") + t + (e.sizeBytes > 0 ? "  (" + formatBytes (e.sizeBytes) + ")" : String());
             case Cloud::State::local:  break;
         }
-        return e.name;
+        return t;
+    }
+
+    // What the song is called: the names the user gave, else read from the folder name without YouTube's noise.
+    inline SongSearch::Display songDisplay (const Cloud::Entry& e)
+    {
+        auto d = SongSearch::display (e.name);
+        if (e.artist.isNotEmpty()) d.artist = e.artist;
+        if (e.title.isNotEmpty())  d.title = e.title;
+        return d;
+    }
+
+    // "Artist - Title"; just the title when there's no artist.
+    inline String cleanName (const Cloud::Entry& e)
+    {
+        const auto d = songDisplay (e);
+        return d.artist.isNotEmpty() ? d.artist + " - " + d.title : d.title;
+    }
+
+    // Sort key: by artist, then title, like a record shelf ("Caifanes" songs together).
+    inline String shelfKey (const Cloud::Entry& e)
+    {
+        const auto d = songDisplay (e);
+        return SongSearch::fold ((d.artist.isNotEmpty() ? d.artist : d.title) + "\n" + d.title);
+    }
+
+    // Every artist in the library (for «Asignar artista»), sorted, each once.
+    inline StringArray artists (const std::vector<Cloud::Entry>& songs)
+    {
+        StringArray out;
+        for (auto& e : songs)
+            if (const auto a = songDisplay (e).artist; a.isNotEmpty() && ! out.contains (a, true))
+                out.add (a);
+        out.sortNatural();
+        return out;
     }
 
     // What the settings form saves: a blank token keeps the saved one (it's never shown back).
@@ -168,11 +205,59 @@ namespace CloudUi
                       [failed, uploaded, done] (const String&) { done (*uploaded, *failed); });
         }
 
+        // Several cloud songs, one after another; failures don't stop the rest.
+        void downloadAll (const std::vector<Cloud::Entry>& songs, std::function<void (int downloaded, const StringArray& failed)> done)
+        {
+            auto failed = std::make_shared<StringArray>();
+            auto downloaded = std::make_shared<int> (0);
+            transfer (songs.size() == 1 ? "Descargando " + songs[0].name : "Descargando " + String ((int) songs.size()) + " canciones",
+                      [s = sync(), songs, failed, downloaded] (const Cloud::Progress& p) mutable
+                      {
+                          const int n = jmax (1, (int) songs.size());
+                          for (int i = 0; i < (int) songs.size(); ++i)
+                          {
+                              try
+                              {
+                                  s.download (songs[(size_t) i], [&] (int pct) { p ((i * 100 + pct) / n); });
+                                  ++*downloaded;
+                              }
+                              catch (const Cloud::Error& e) { failed->add (songs[(size_t) i].name + ": " + e.message()); }
+                          }
+                      },
+                      [failed, downloaded, done] (const String& error)
+                      {
+                          if (error.isNotEmpty()) // something other than a cloud error stopped the loop
+                              failed->add (error);
+                          done (*downloaded, *failed);
+                      });
+        }
+
         void download (const Cloud::Entry& e, std::function<void (const File&, const String&)> done)
         {
             auto dir = std::make_shared<File>();
             transfer ("Descargando " + e.name, [s = sync(), e, dir] (const Cloud::Progress& p) mutable { *dir = s.download (e, p); },
                       [dir, done] (const String& error) { done (*dir, error); });
+        }
+
+        // The user's artist/title for one or more songs (nullopt = leave as is); failures don't stop the rest.
+        void rename (const std::vector<Cloud::Entry>& songs, std::optional<String> artist, std::optional<String> title,
+                     std::function<void (const StringArray& failed)> done)
+        {
+            auto failed = std::make_shared<StringArray>();
+            transfer (String (u8"Guardando nombres"), [s = sync(), songs, artist, title, failed] (const Cloud::Progress&) mutable
+                      {
+                          for (auto& e : songs)
+                          {
+                              try { s.rename (e, artist, title); }
+                              catch (const Cloud::Error& err) { failed->add (e.name + ": " + err.message()); }
+                          }
+                      },
+                      [failed, done] (const String& error)
+                      {
+                          if (error.isNotEmpty())
+                              failed->add (error);
+                          done (*failed);
+                      });
         }
 
         // Quick and never failing: offline just opens the local copy.
@@ -216,7 +301,7 @@ namespace CloudUi
 
     struct Action
     {
-        enum Kind { openEmpty, open, download, upload, uploadAll, removeCurrent, deleteFromCloud, settings, search } kind;
+        enum Kind { openEmpty, open, download, downloadAll, upload, uploadAll, removeCurrent, deleteFromCloud, settings, search } kind;
         Cloud::Entry entry {};
     };
 
@@ -237,12 +322,36 @@ namespace CloudUi
         if (online && std::any_of (l.songs.begin(), l.songs.end(), [] (auto& e) { return e.state != Cloud::State::local; }))
             m.addSectionHeader (String (u8"✓ aquí y en la nube   ☁ solo en la nube (se descarga al abrirla)"));
 
+        // A shelf: by artist; an artist with several songs is a submenu ("Caifanes  (6)") showing just titles.
+        std::vector<std::pair<String, const Cloud::Entry*>> shelf;
         for (auto& e : l.songs)
+            shelf.push_back ({ shelfKey (e), &e });
+        std::sort (shelf.begin(), shelf.end(), [] (auto& a, auto& b) { return a.first.compareNatural (b.first) < 0; });
+
+        auto addSong = [&] (PopupMenu& to, const Cloud::Entry& e, const String& text)
         {
             if (e.state == Cloud::State::cloud)
-                m.addItem (songLabel (e), online && ! busy, false, [act, e] { act ({ Action::download, e }); });
+                to.addItem (songLabel (e, text), online && ! busy, false, [act, e] { act ({ Action::download, e }); });
             else
-                m.addItem (songLabel (e), [act, e] { act ({ Action::open, e }); });
+                to.addItem (songLabel (e, text), [act, e] { act ({ Action::open, e }); });
+        };
+        for (size_t i = 0; i < shelf.size();)
+        {
+            const auto d = songDisplay (*shelf[i].second);
+            const auto artist = SongSearch::fold (d.artist);
+            size_t end = i + 1;
+            while (artist.isNotEmpty() && end < shelf.size() && SongSearch::fold (songDisplay (*shelf[end].second).artist) == artist)
+                ++end;
+            if (end - i == 1)
+                addSong (m, *shelf[i].second, cleanName (*shelf[i].second));
+            else
+            {
+                PopupMenu sub;
+                for (size_t k = i; k < end; ++k)
+                    addSong (sub, *shelf[k].second, songDisplay (*shelf[k].second).title);
+                m.addSubMenu (d.artist + "  (" + String ((int) (end - i)) + ")", sub);
+            }
+            i = end;
         }
         if (l.songs.empty())
             m.addItem ("No hay canciones en " + root.getFullPathName(), false, false, nullptr);
@@ -269,6 +378,10 @@ namespace CloudUi
         if (online && (! localOnly.isEmpty() || cloudOnly.getNumItems() > 0))
         {
             m.addSeparator();
+            if (cloudOnly.getNumItems() > 0)
+                m.addItem (cloudOnly.getNumItems() == 1 ? String (u8"Descargar la canción que solo está en la nube")
+                                                        : "Descargar las " + String (cloudOnly.getNumItems()) + String (u8" canciones que solo están en la nube"),
+                           ! busy, false, [act] { act ({ Action::downloadAll }); });
             if (! localOnly.isEmpty())
                 m.addItem (localOnly.size() == 1 ? String (u8"Subir a la nube la canción que solo está aquí")
                                                  : "Subir a la nube las " + String (localOnly.size()) + String (u8" canciones que solo están aquí"),

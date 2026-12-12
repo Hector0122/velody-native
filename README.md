@@ -157,6 +157,7 @@ Otros faltantes, por prioridad:
 - ~~Puntos de recorte~~ — hecho.
 - ~~Count-in al grabar~~ — hecho (falta probarlo con la interfaz de audio).
 - ~~Buscador de canciones~~, ~~aviso de actualización~~ — hecho.
+- **Siguiente**: compases con acordes, como Moises — ver [`docs/COMPASES.md`](docs/COMPASES.md).
 - **Opcional**: marcadores + loop A-B. (Descartado: botón *Tabs*; por ahora solo `.deb`, sin AppImage.)
 - **No se porta** (decisión): setlists / Live mode, corregir "el 1" o el BPM a mano, importar enlaces en lote, guardar las tomas en la biblioteca.
 
