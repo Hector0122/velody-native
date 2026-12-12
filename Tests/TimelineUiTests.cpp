@@ -170,9 +170,12 @@ struct PluginPickerTests : UnitTest
             panel->query.setText ("compres", true);
             MessageManager::getInstance()->runDispatchLoopUntil (50);
             expectEquals (panel->count.getText(), String ("2 efectos")); // Velody's Compresor + LSP's
+            // Spelled the Spanish way: LSP's "Compressor" is one letter off so it's still found, but the
+            // exact match (Velody's own) comes first.
             panel->query.setText ("compresor", true);
             MessageManager::getInstance()->runDispatchLoopUntil (50);
-            expectEquals (panel->count.getText(), String ("1 efecto"));
+            expectEquals (panel->count.getText(), String ("2 efectos"));
+            expectEquals (panel->shown[0].name, String ("Compresor"));
             panel->chooseSelected();
             expect (dynamic_cast<te::CompressorPlugin*> (added.get()) != nullptr);
             expect (indexOf (*track, added.get()) >= 0 && indexOf (*track, added.get()) < volumeIndex (*track));
