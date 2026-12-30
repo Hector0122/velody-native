@@ -16,6 +16,14 @@ database_name = "velody"
 database_id = "ab005b29-55ee-4a31-9a44-6732f6cffe1c"
 migrations_dir = "migrations"
 
+# Buzón de Vital: cada grabación que se queda en Velody aparece en Vital como música
+# (POST /v1/vital). Service binding entre Workers de la misma cuenta: sin llaves nuevas.
+# vital-cloud tiene que tener ya la clase `Buzon` desplegada antes de desplegar esto.
+[[services]]
+binding = "VITAL"
+service = "vital-cloud"
+entrypoint = "Buzon"
+
 # Secrets (wrangler secret put <NAME>, or .dev.vars for `wrangler dev`):
 #   API_TOKEN             personal bearer token the desktop/mobile apps send
 #   R2_ACCOUNT_ID         Cloudflare account id (for the S3 endpoint)

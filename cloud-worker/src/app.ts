@@ -291,6 +291,35 @@ export function createApp(presign: Presigner): App {
     return { deleted: true }
   }
 
+  // Una grabación que se quedó → registro de música en Vital. La app lo manda después de
+  // guardar la toma y no espera la respuesta: si esto falla, la grabación ya está a salvo.
+  async function avisarVital(env: Env, request: Request): Promise<{ ok: true; nuevo: boolean }> {
+    const b = await readJson<{ ref?: unknown; minutos?: unknown; cancion?: unknown; fecha?: unknown }>(request)
+    if (!b || typeof b.ref !== 'string' || !/^[\w.-]{1,100}$/.test(b.ref)) fail(400, 'Invalid ref')
+    const minutos = typeof b.minutos === 'number' && Number.isFinite(b.minutos) ? Math.round(b.minutos) : NaN
+    if (!(minutos >= 1 && minutos <= 1440)) fail(400, 'Invalid minutos')
+    if (b.cancion !== undefined && (typeof b.cancion !== 'string' || b.cancion.length > 200)) fail(400, 'Invalid cancion')
+    if (b.fecha !== undefined && (typeof b.fecha !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.fecha))) fail(400, 'Invalid fecha')
+    if (!env.VITAL) fail(503, 'Vital is not connected')
+    const cancion = typeof b.cancion === 'string' ? b.cancion.trim() : ''
+    let r: Awaited<ReturnType<NonNullable<Env['VITAL']>['dejar']>>
+    try {
+      r = await env.VITAL!.dejar({
+        app: 'velody',
+        ref: b.ref as string,
+        actividad: 'música',
+        ...(typeof b.fecha === 'string' ? { fecha: b.fecha } : {}),
+        duracionMin: minutos,
+        nota: cancion ? `Grabé en Velody: ${cancion}` : 'Grabé en Velody'
+      })
+    } catch (e) {
+      console.error('vital:', String(e).slice(0, 100))
+      return fail(502, 'Vital did not answer')
+    }
+    if (!r.ok) return fail(422, `Vital rejected it: ${r.motivo}`)
+    return { ok: true, nuevo: r.nuevo }
+  }
+
   async function route(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     if (!url.pathname.startsWith(CLOUD_API_PREFIX + '/')) fail(404, 'Not found')
@@ -299,6 +328,7 @@ export function createApp(presign: Presigner): App {
 
     if (path === '/health' && method === 'GET') return json({ ok: true })
     if (path === '/songs' && method === 'GET') return json(await listSongs(env))
+    if (path === '/vital' && method === 'POST') return json(await avisarVital(env, request))
 
     const m = /^\/songs\/([^/]+)(\/(upload|commit|download|meta))?$/.exec(path)
     if (!m) return fail(404, 'Not found')

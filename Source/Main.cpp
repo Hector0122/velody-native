@@ -31,6 +31,7 @@
 #include "CloudUi.h"
 #include "ImportQueue.h"
 #include "Vibes.h"
+#include "VitalNotice.h"
 #include "LibraryAnalysis.h"
 
 // Project files live in ~/Documents/Velody and recordings land next to them as WAV,
@@ -232,6 +233,7 @@ public:
 
         cloud.onStatus = [this] (const String& text) { status.setText (text, dontSendNotification); };
         cloud.cleanupStaleDownloads(); // a download cut off by a crash or quit
+        VitalNotice::sendAsync(); // takes that couldn't reach Vital last time
 
         PluginPaths::addToScanPaths (engine.getPropertyStorage().getPropertiesFile(), PluginPaths::atStart());
         // First run: JACK (PipeWire) when it's there, for low latency; the choice is then the user's.
@@ -1764,7 +1766,22 @@ private:
             playWithCountIn();
 
         if (wasRecording)
+        {
             save(); // keep the new take on disk right away
+            tellVital(); // only after the take is safe; never waits for an answer
+        }
+    }
+
+    // A kept take → a music entry in Vital (VitalNotice.h). Nothing here can affect the take.
+    int64 takeStartedMs = 0;
+
+    void tellVital()
+    {
+        const auto started = std::exchange (takeStartedMs, (int64) 0);
+        if (started == 0)
+            return;
+        if (const int minutes = VitalNotice::minutesFor ((double) (Time::currentTimeMillis() - started) / 1000.0); minutes > 0)
+            VitalNotice::sendAsync (VitalNotice::notice (VitalNotice::newRef(), minutes, songTitle(), VitalNotice::dateOf (Time::getCurrentTime())));
     }
 
     void stopRecordingKeepingTake()
@@ -2026,6 +2043,8 @@ private:
         {
             auto& t = edit->getTransport();
             sawRecording |= t.isRecording();
+            if (t.isRecording() && takeStartedMs == 0)
+                takeStartedMs = Time::currentTimeMillis();
             if (punchForCountIn && sawRecording && ! t.isRecording())
                 endCountInRecording();
             refreshButtons();
