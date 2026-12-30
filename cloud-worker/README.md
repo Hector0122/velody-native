@@ -84,3 +84,12 @@ Then in Velody: Cloud settings → paste the Worker URL and the token →
 
 R2 free tier: 10 GB stored, no egress fees. Past that ≈ $0.015 / GB-month.
 D1 and Workers usage for one person stays well inside the free tiers.
+
+## Vital (`POST /v1/vital`)
+
+Cuando te quedas con una toma en Velody, la app manda `{ ref, minutos, cancion?, fecha? }` aquí
+y este Worker lo deja en el buzón de Vital (service binding `VITAL` → `vital-cloud`, entrypoint
+`Buzon`) como un registro de música: "Grabé en Velody: <canción>". Cada toma tiene su `ref`, así
+que un reintento no la duplica en Vital. La app manda el aviso después de guardar la toma y en
+otro hilo; si falla, espera en `~/.config/Velody/vital-pendientes.json` y se reintenta al abrir
+Velody (`Source/VitalNotice.h`). Despliega `vital-cloud` con su `Buzon` antes que este Worker.
