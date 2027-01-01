@@ -1,6 +1,7 @@
 # Compases con acordes (como Moises)
 
-Estado: **pendiente** — acordado el 2026-12-12, va después de la búsqueda nueva (rama `feat/biblioteca-busqueda`).
+Estado: **en curso** — acordado el 2026-12-12. La lógica ya está (`Source/Bars.h`, con pruebas); falta que Héctor
+elija dónde va la vista (punto 3, maquetas hechas) para construirla.
 
 ## Qué queremos
 
@@ -29,7 +30,11 @@ Todo sale del análisis que ya está en el `.velody` de cada canción (`detect_b
 1. **Lógica pura** (`Source/Bars.h`, con pruebas en `Tests/BarsTests.cpp`): de la rejilla suavizada + el
    desplazamiento del 1 → lista de compases `{ número, inicio, fin, acordes[] }`, en 4/4. A cada compás le toca
    el acorde que suena en su inicio y los cambios que caen dentro (agrupando los cambios de menos de un pulso).
-   Respeta el recorte de inicio/fin (`Trim.h`) y el inicio de la música (`SongInfo`).
+   Respeta el recorte de inicio/fin (`Trim.h`) y el inicio de la música (`SongInfo`). **Hecho.** Detalles:
+   - Los cambios de acorde se ubican por pulso, no por tiempo: el análisis los pone en los pulsos sin suavizar, y
+     comparando tiempos un cambio justo en el 1 podía caer en el compás anterior.
+   - Si la música entra a medio compás (anacrusa), ese pedazo es el compás 0 y el 1 es el primero completo.
+   - Con recorte, los compases se cuentan desde el inicio del recorte.
 2. **Vista** (`Source/ui/BarChart.h`): cuadrícula de compases con el actual resaltado, autoscroll y clic para
    saltar. Se dibuja con los colores de `Theme.h`.
 3. **Dónde va**: a decidir con el usuario antes de hacerlo (panel que se abre en lugar del letrero de acordes, o

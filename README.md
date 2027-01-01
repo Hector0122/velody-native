@@ -102,6 +102,7 @@ Instala [yabridge](https://github.com/robbert-vdh/yabridge), agrega tus carpetas
 - `Source/PythonWorker.h` — lanza los scripts de Python y lee su JSON (con SIGTERM para cancelar).
 - `Source/SongMeta.h` — escribe el `.velody` igual que `updateMeta` de Electron.
 - `Source/SongInfo.h` — inicio de la música y acordes (port de `utils.ts`).
+- `Source/Bars.h` — la canción por compases numerados con sus acordes (falta la vista: `docs/COMPASES.md`).
 - `Source/SongDelete.h` — quitar una canción (a la papelera, con validación de rutas).
 - `Source/Exporter.h` — render offline de la mezcla o de cada pista.
 - `Source/ImportQueue.h` — cola de importación (descargar → separar → analizar, uno a la vez, cancelable) y el menú *Importar*.
