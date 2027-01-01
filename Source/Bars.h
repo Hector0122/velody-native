@@ -11,6 +11,7 @@ namespace Bars
         int number = 0; // 0 = the music comes in halfway through a bar (pickup); the first whole bar is 1
         double start = 0, end = 0;
         std::vector<Metronome::Chord> chords; // the one sounding at the start, then the changes inside; empty: song without chords
+        std::vector<double> beats;            // the beats after the 1
     };
 
     // The bars heard in [from, to]: the trim's range, or from where the music starts to the song's end.
@@ -58,6 +59,9 @@ namespace Bars
             b.number = pickup ? 0 : number++;
             b.start = pickup ? from : jmax (0.0, start);
             b.end = jmin (end, to);
+            for (int k = 1; k < beatsPerBar; ++k)
+                if (beatAt (i + k) > b.start && beatAt (i + k) < b.end)
+                    b.beats.push_back (beatAt (i + k));
 
             if (! changes.empty())
             {

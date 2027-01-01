@@ -97,6 +97,16 @@ namespace SongKey
         return k.valid() ? Key { ((k.tonic + semitones) % 12 + 12) % 12, k.minor } : k;
     }
 
+    // "Bm" +2 → "C#m". In sharps, as the analysis writes them; "N" and unknown names stay.
+    inline String transposeChord (const String& chord, int semitones)
+    {
+        static const StringArray sharps { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        const int root = parse (chord).root;
+        if (root < 0 || semitones % 12 == 0)
+            return chord;
+        return sharps[((root + semitones) % 12 + 12) % 12] + chord.substring (chord[1] == '#' || chord[1] == 'b' ? 2 : 1);
+    }
+
     // What the "Tono" control shows.
     inline String describe (const Key& k, int semitones)
     {

@@ -1,7 +1,24 @@
 # Compases con acordes (como Moises)
 
-Estado: **en curso** — acordado el 2026-12-12. La lógica ya está (`Source/Bars.h`, con pruebas); falta que Héctor
-elija dónde va la vista (punto 3, maquetas hechas) para construirla.
+Estado: **hecho** — acordado el 2026-12-12; Héctor eligió la vista el 2026-12-31.
+
+## Qué se eligió
+
+Ni panel ni pestaña con cuadrícula (las dos maquetas que vio): **una franja que se recorre con la música**, entre los
+controles y las pistas. Las pistas, la mezcla y el letrero grande de acordes se quedan. Reemplaza lo que abajo se dice de
+la cuadrícula y del autoscroll.
+
+- Una línea blanca fija al 25 % del ancho marca lo que suena; la franja corre hacia la izquierda de forma continua, con
+  unos 4 compases a la vista (3 por venir).
+- Número y raya en cada compás, rayitas en cada tiempo, y un bloque por acorde tan ancho como dura: el que suena en azul,
+  los pasados atenuados. Salen todos los acordes del compás; si el bloque es angosto, la letra se achica.
+- Clic en un compás: la reproducción salta a su inicio.
+- La posición sale del transporte (`ChordStrip::Follower` solo suaviza entre una lectura y otra), menos la latencia de
+  salida que reporta la interfaz. En pausa no se repinta.
+- Con cambio de tono, los acordes salen transportados en la franja y en el letrero grande, escritos con sostenidos como
+  los del análisis.
+- Con tramo, los compases se cuentan desde su inicio; fuera de él dice «Fuera del tramo». Sin análisis, la franja es baja
+  y lo dice; sin acordes, quedan los compases y un aviso. En un proyecto sin canción no aparece.
 
 ## Qué queremos
 
@@ -35,12 +52,11 @@ Todo sale del análisis que ya está en el `.velody` de cada canción (`detect_b
      comparando tiempos un cambio justo en el 1 podía caer en el compás anterior.
    - Si la música entra a medio compás (anacrusa), ese pedazo es el compás 0 y el 1 es el primero completo.
    - Con recorte, los compases se cuentan desde el inicio del recorte.
-2. **Vista** (`Source/ui/BarChart.h`): cuadrícula de compases con el actual resaltado, autoscroll y clic para
-   saltar. Se dibuja con los colores de `Theme.h`.
-3. **Dónde va**: a decidir con el usuario antes de hacerlo (panel que se abre en lugar del letrero de acordes, o
-   pestaña junto a las pistas). Mostrar una maqueta primero.
+2. **Vista** (`Source/ui/ChordStrip.h`, con pruebas en `Tests/ChordStripTests.cpp`): la franja. **Hecho.**
+3. **Dónde va**: entre los controles y las pistas. **Decidido.**
 4. **Pruebas**: unitarias de la lógica (compás con cambio a la mitad, canción que empieza en anacrusa, sin acordes,
-   rejilla vacía), prueba de la vista (clic en un compás mueve la reproducción, el resaltado sigue al tiempo).
+   rejilla vacía) y de la franja (sigue al transporte en reproducción, pausa, salto y bucle; clic en un compás; textos que
+   caben en su bloque). **Hecho.**
 
 ## Límites conocidos
 
@@ -49,5 +65,3 @@ Todo sale del análisis que ya está en el `.velody` de cada canción (`detect_b
   detección.
 - Solo 4/4 por ahora. Canciones en 3/4 o 6/8 se verían mal; detectar el compás sería otro paso.
 - En partes con mucha distorsión o sin armonía, los acordes detectados pueden salir raros (igual que en Moises).
-
-Estimado: ~1 día con pruebas.

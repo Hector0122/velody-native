@@ -43,6 +43,8 @@ struct BarsTests : UnitTest
         {
             expectWithinAbsoluteError (bars[i].start, 2.0 * (double) i, 1e-9);
             expectWithinAbsoluteError (bars[i].end, 2.0 * (double) i + 2, 1e-9);
+            expectEquals ((int) bars[i].beats.size(), 3);
+            expectWithinAbsoluteError (bars[i].beats[1], 2.0 * (double) i + 1, 1e-9);
         }
 
         beginTest ("a change halfway through the bar: second chord, at its beat; it carries over to the next bar");
@@ -68,6 +70,7 @@ struct BarsTests : UnitTest
         bars = build (song (0, 11, 3, { { 0, "A" }, { 1.5, "D" } }), 0, 5.5);
         expectEquals (text (bars), String ("0:A 1:D 2:D"));
         expectWithinAbsoluteError (bars[0].start, 0.0, 1e-9);
+        expectEquals ((int) bars[0].beats.size(), 2);
         expectWithinAbsoluteError (bars[1].start, 1.5, 1e-9);
 
         beginTest ("the 1 is the metronome's accent, in every bar and for every shift");

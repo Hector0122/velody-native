@@ -31,6 +31,13 @@ struct TrimTests : UnitTest
         expect (! r.active() && r.start == 0 && ! r.end);
         expectEquals (describe (r), String (u8"Sin tramo: la canción completa"));
 
+        beginTest ("the running clock never gets ahead: 1:40.6 was shown as 1:41.6");
+        expectEquals (clockTenths (100.6), String ("1:40.6"));
+        expectEquals (clockTenths (100.4), String ("1:40.4"));
+        expectEquals (clockTenths (59.99), String ("0:59.9"));
+        expectEquals (clockTenths (60.0), String ("1:00.0"));
+        expectEquals (clockTenths (-3.0), String ("0:00.0"));
+
         beginTest ("start/end rules: the end must be after the start; a new start past the end drops it");
         r = withStart (r, 12.4);
         expect (r.start == 12.4 && ! r.end);

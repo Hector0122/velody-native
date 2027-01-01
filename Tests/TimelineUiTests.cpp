@@ -337,6 +337,13 @@ struct FadeInUiTests : UnitTest
         expect (view.getBounds() == Rectangle<int> (0, 120, 800, 400), view.getBounds().toString());
         expectEquals (view.getAlpha(), 1.0f);
         expect (view.isVisible());
+
+        beginTest ("the window gets its size during the fade (the song opened at startup): the view keeps the new place");
+        VelodyUi::fadeInAt (view, {}, 60);
+        VelodyUi::placeAt (view, { 0, 120, 800, 400 });
+        MessageManager::getInstance()->runDispatchLoopUntil (400);
+        expect (view.getBounds() == Rectangle<int> (0, 120, 800, 400), view.getBounds().toString());
+        expectEquals (view.getAlpha(), 1.0f);
     }
 };
 

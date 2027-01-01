@@ -350,6 +350,18 @@ namespace VelodyUi
         c.setAlpha (0.0f);
         Desktop::getInstance().getAnimator().fadeIn (&c, ms);
     }
+
+    // Lays `c` out now. An animation still running would end by putting back the bounds it was heading to:
+    // the song opened at startup fades in before the window has a size, and its lanes ended up 0×0.
+    inline void placeAt (Component& c, Rectangle<int> bounds)
+    {
+        if (auto& anim = Desktop::getInstance().getAnimator(); anim.isAnimating (&c))
+        {
+            anim.cancelAnimation (&c, false);
+            c.setAlpha (1.0f);
+        }
+        c.setBounds (bounds);
+    }
 }
 
 // Velody: seconds ruler over the lanes; a click moves the playhead there.
