@@ -201,3 +201,76 @@ struct EditPathTests : UnitTest
 };
 
 static EditPathTests editPathTests;
+
+// The saved cursor survives the audio starting: real engine, with the audio fed block by block by the
+// test itself (no sound card), so it can't depend on a device's timing.
+struct CursorKeeperTests : UnitTest
+{
+    CursorKeeperTests() : UnitTest ("SongEdit cursor") {}
+
+    void runTest() override
+    {
+        te::Engine engine { "VelodyTestsHosted" }; // its own settings: the chosen device is remembered
+        auto& audio = engine.getDeviceManager().getHostedAudioDeviceInterface();
+        te::HostedAudioDeviceInterface::Parameters params;
+        params.sampleRate = 48000;
+        params.blockSize = 256;
+        audio.initialise (params);
+        audio.prepareToPlay (params.sampleRate, params.blockSize);
+
+        AudioBuffer<float> block (2, params.blockSize);
+        // Audio and the message thread (the transport's own timer copies the playhead's position).
+        auto run = [&]
+        {
+            for (int i = 0; i < 20; ++i)
+            {
+                MidiBuffer midi;
+                block.clear();
+                audio.processBlock (block, midi);
+                MessageManager::getInstance()->runDispatchLoopUntil (10);
+            }
+        };
+        run();
+
+        auto dir = File::createTempFile ("velody-cursor");
+        SongEditTests::writeWav (dir.getChildFile ("drums.wav"), 20.0);
+
+        for (auto* name : { "a", "b" }) // the second is "opening another song": the audio already runs
+        {
+            auto edit = SongEdit::openOrCreate (engine, dir.getChildFile (name).withFileExtension ("tracktionedit"));
+            SongEdit::CursorKeeper keeper (*edit);
+            SongEdit::addStemTracks (*edit, { dir.getChildFile ("drums.wav") });
+            auto& t = edit->getTransport();
+            auto expectAt = [&] (double seconds) { expectWithinAbsoluteError (t.getPosition().inSeconds(), seconds, 0.001); };
+
+            beginTest (String ("opening a song leaves the cursor where it was, and nothing plays: ") + name);
+            t.setPosition (te::TimePosition::fromSeconds (12.5)); // same order as openEdit
+            edit->playInStopEnabled = true;
+            t.ensureContextAllocated();
+            edit->restartPlayback();
+            run();
+            expect (t.isPlayContextActive());
+            expectAt (12.5);
+            expect (! t.isPlaying());
+
+            beginTest (String ("a new context (audio device reopened, export) keeps it too: ") + name);
+            t.freePlaybackContext();
+            t.ensureContextAllocated();
+            run();
+            expectAt (12.5);
+
+            beginTest (String ("moving the cursor and Play still work: ") + name);
+            t.setPosition (te::TimePosition::fromSeconds (5.0));
+            run();
+            expectAt (5.0);
+            t.play (false);
+            run();
+            expect (t.isPlaying() && t.getPosition().inSeconds() > 5.0 && t.getPosition().inSeconds() < 6.0);
+            t.stop (false, false);
+        }
+
+        dir.deleteRecursively();
+    }
+};
+
+static CursorKeeperTests cursorKeeperTests;

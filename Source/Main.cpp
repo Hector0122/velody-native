@@ -33,6 +33,7 @@
 #include "ImportQueue.h"
 #include "Vibes.h"
 #include "VitalNotice.h"
+#include "SteadyBuffer.h"
 #include "LibraryAnalysis.h"
 
 // Project files live in ~/Documents/Velody and recordings land next to them as WAV,
@@ -243,6 +244,12 @@ public:
         VitalNotice::sendAsync(); // takes that couldn't reach Vital last time
 
         PluginPaths::addToScanPaths (engine.getPropertyStorage().getPropertiesFile(), PluginPaths::atStart());
+        SteadyBuffer::openDevices (engine.getDeviceManager());
+        SteadyBuffer::onDeviceStopped = [this]
+        {
+            if (edit != nullptr && edit->getTransport().isRecording())
+                stopOrPlay (true); // keeps the take and saves it
+        };
         // First run: JACK (PipeWire) when it's there, for low latency; the choice is then the user's.
         if (! settings.getBoolValue ("audioTypeChosen", false)
             && LiveMonitoring::preferJack (engine.getDeviceManager().deviceManager))
@@ -282,6 +289,7 @@ public:
         VelodyUi::onMonitorOn = nullptr;
         VelodyUi::onAddEffect = nullptr;
         VelodyUi::onEditMidiClip = nullptr;
+        SteadyBuffer::onDeviceStopped = nullptr;
         if (forcedQuantum)
             LiveMonitoring::releaseBuffer(); // PipeWire's buffer back to automatic for the other apps
         save();
@@ -386,9 +394,10 @@ public:
     }
 
 private:
-    te::Engine engine { "Velody", std::make_unique<ExtendedUIBehaviour>(), nullptr };
+    te::Engine engine { "Velody", std::make_unique<ExtendedUIBehaviour>(), std::make_unique<SteadyBuffer::EngineBehaviour>() };
     te::SelectionManager selectionManager { engine };
     std::unique_ptr<te::Edit> edit;
+    std::unique_ptr<SongEdit::CursorKeeper> cursorKeeper; // after `edit`: it goes first
     std::unique_ptr<EditComponent> editComponent;
 
     Theme::IconButton songsButton { "Canciones", Theme::Icon::songs }, projectsButton { "Proyectos", Theme::Icon::projects },
@@ -541,7 +550,7 @@ private:
         // Latency: the buffer (PipeWire's quantum under JACK), with the round trip it gives.
         auto* dev = engine.getDeviceManager().deviceManager.getCurrentAudioDevice();
         const double rate = dev != nullptr ? dev->getCurrentSampleRate() : 48000.0;
-        const int current = dev != nullptr ? dev->getCurrentBufferSizeSamples() : 0;
+        const int current = dev != nullptr ? SteadyBuffer::currentSize (*dev) : 0;
         PopupMenu latency;
         for (int b : LiveMonitoring::buffers)
             latency.addItem (String (b) + " muestras  (~" + String (LiveMonitoring::roundTripMs (b, rate), 1) + " ms)"
@@ -1189,11 +1198,13 @@ private:
             if (editComponent != nullptr && editComponent->isShowing())
                 Desktop::getInstance().getAnimator().fadeOut (editComponent.get(), 220);
             editComponent = nullptr;
+            cursorKeeper = nullptr;
             edit = nullptr;
         }
 
         const bool isNew = ! f.existsAsFile();
         edit = SongEdit::openOrCreate (engine, f);
+        cursorKeeper = std::make_unique<SongEdit::CursorKeeper> (*edit);
         if (isNew && song != nullptr)
             SongEdit::addStemTracks (*edit, song->stems);
 
@@ -1235,8 +1246,9 @@ private:
                 edit->state.setProperty (musicStartProp, SongInfo::findMusicStart (song->stems, engine.getAudioFileFormatManager().readFormatManager), nullptr);
             musicStart = edit->state[musicStartProp];
             // Where you left it (saved with the edit), else where the music starts.
-            if (edit->state.hasProperty (cursorProp))
-                edit->getTransport().setPosition (te::TimePosition::fromSeconds ((double) edit->state[cursorProp]));
+            const double saved = edit->state.getProperty (cursorProp, -1.0);
+            if (saved >= 0 && Trim::canReopenAt (trim, SongEdit::contentLength (*edit) * speed(), saved * speed()))
+                edit->getTransport().setPosition (te::TimePosition::fromSeconds (saved));
             else
                 goToMusicStart();
         }
@@ -2041,6 +2053,7 @@ private:
         playButton.setActive (t.isPlaying() && ! t.isRecording());
         recordButton.setActive (t.isRecording());
         loopButton.setToggleState (t.looping.get(), dontSendNotification);
+        SteadyBuffer::scanMidiOnlyWhenStopped (engine.getDeviceManager(), t.isPlaying());
         refreshSongInfo();
 
         auto* dev = engine.getDeviceManager().deviceManager.getCurrentAudioDevice();
@@ -2049,7 +2062,7 @@ private:
         else if (imports->pending() == 0 && exporter == nullptr && ! cloud.busy()) // while importing/exporting/syncing, the status shows the progress instead
             status.setText (dev == nullptr ? "Sin interfaz de audio"
                                            : dev->getTypeName() + ": " + dev->getName() + "  |  " + String (dev->getCurrentSampleRate(), 0) + " Hz  |  "
-                                             + String (dev->getCurrentBufferSizeSamples()) + " muestras  |  latencia "
+                                             + String (SteadyBuffer::currentSize (*dev)) + " muestras  |  latencia "
                                              + String (1000.0 * (dev->getInputLatencyInSamples() + dev->getOutputLatencyInSamples())
                                                        / jmax (1.0, dev->getCurrentSampleRate()), 1) + " ms",
                             dontSendNotification);

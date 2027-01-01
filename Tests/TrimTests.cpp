@@ -84,6 +84,13 @@ struct TrimTests : UnitTest
         expect (! shouldStopAtEnd ({}, 0.0, 10.0, 10.03, true, false, false));
         expect (shouldStopAtEnd ({ 10, 100.0 }, songEnd, 99.9, 100.02, true, false, false));
 
+        beginTest ("a song reopens where it was left, unless that's at or past the end");
+        expect (canReopenAt ({}, songEnd, 100.6) && canReopenAt ({}, songEnd, 0.0));
+        expect (! canReopenAt ({}, songEnd, songEnd) && ! canReopenAt ({}, songEnd, 300.0)); // finished, or got shorter
+        expect (! canReopenAt ({ 10, 100.0 }, songEnd, 100.0) && canReopenAt ({ 10, 100.0 }, songEnd, 99.0));
+        expect (canReopenAt ({ 10, 100.0 }, songEnd, 5.0)); // before the trim: you put it there
+        expect (canReopenAt ({}, 0.0, 5.0));                // no audio yet: no end
+
         beginTest ("export range in edit time (the edit runs at song time / speed)");
         auto [s, e] = renderRange ({ 10, 100.0 }, 400.0, 0.5);
         expect (s == 20.0 && e == 200.0);
