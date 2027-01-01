@@ -95,6 +95,13 @@ namespace Trim
         return String (t / 60) + ":" + String (t % 60).paddedLeft ('0', 2);
     }
 
+    // The running clock, "1:40.6": cut, never rounded up (clock() rounds, for the menus).
+    inline String clockTenths (double seconds)
+    {
+        const int t = (int) std::floor (jmax (0.0, seconds) * 10 + 1e-6);
+        return String (t / 600) + ":" + String (t / 10 % 60).paddedLeft ('0', 2) + "." + String (t % 10);
+    }
+
     inline String describe (const Range& r)
     {
         if (! r.active())

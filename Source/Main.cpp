@@ -27,6 +27,7 @@
 #include "AppSettings.h"
 #include "ui/PianoRoll.h"
 #include "ui/CountInOverlay.h"
+#include "ui/ChordStrip.h"
 #include "SongKey.h"
 #include "CloudUi.h"
 #include "ImportQueue.h"
@@ -54,7 +55,7 @@ public:
         Helpers::addAndMakeVisible (*this, { &wordmark, &songTitleLabel, &songInfo, &songsButton, &projectsButton, &importButton, &exportButton, &settingsButton,
                                              &startButton, &playButton, &recordButton, &timeLabel, &chordDisplay, &trimButton, &loopButton, &clickButton, &newTrackButton, &deleteButton,
                                              &countInBox, &recordCountInBox, &soundBox, &speedLabel, &speedDown, &speedValue, &speedUp, &pitchLabel, &pitchDown, &pitchValue, &pitchUp,
-                                             &mixerToggle, &automateButton, &clearAutomationButton, &status, &mixer });
+                                             &mixerToggle, &automateButton, &clearAutomationButton, &status, &mixer, &chordStrip });
 
         // Header: wordmark, the open song (title + BPM/trim/speed), the menus.
         songTitleLabel.setFont (Theme::title (17.0f));
@@ -211,7 +212,7 @@ public:
             // The count-in, big on screen while it plays.
             const bool counting = countIn != nullptr && countIn->isArmed() && t.isPlaying();
             countInOverlay.show (counting ? CountInDisplay::at (countInClicks, t.getPosition().inSeconds(), countInFrom) : CountInDisplay::State());
-            timeLabel.setText (Trim::clock (jmax (0.0, pos)) + "." + String ((int) (jmax (0.0, pos) * 10) % 10)
+            timeLabel.setText (Trim::clockTenths (pos)
                                    + (songLength > 0 ? "  /  " + Trim::clock (songLength) : String()), dontSendNotification);
         };
         trimTimer.startTimer (30);
@@ -222,7 +223,13 @@ public:
                 save();
         };
         autosaveTimer.startTimer (30 * 1000);
-        chordDisplay.songTime = [this] { return edit != nullptr ? edit->getTransport().getPosition().inSeconds() * speed() : 0.0; };
+        chordDisplay.songTime = [this] { return heardSongTime(); };
+        chordStrip.clock = [this] { return ChordStrip::Clock { heardSongTime(), edit != nullptr && edit->getTransport().isPlaying(), speed() }; };
+        chordStrip.onSeek = [this] (double songTime)
+        {
+            if (! edit->getTransport().isRecording())
+                edit->getTransport().setPosition (te::TimePosition::fromSeconds (songTime / speed()));
+        };
         playButton.onClick = [this] { stopOrPlay (false); };
         recordButton.onClick = [this] { stopOrPlay (true); };
         newTrackButton.onClick = [this] { showNewTrackMenu(); };
@@ -361,7 +368,7 @@ public:
         status.setBounds (r.removeFromBottom (statusH).reduced (16, 0));
         const int mixerH = mixerOpen ? jmin (mixer.getIdealHeight(), r.getHeight() * 45 / 100) : 0;
         mixer.setVisible (mixerOpen);
-        mixer.setBounds (r.removeFromBottom (mixerH).reduced (12, 0));
+        VelodyUi::placeAt (mixer, r.removeFromBottom (mixerH).reduced (12, 0));
         mixerBarArea = r.removeFromBottom (mixerBarH);
         auto bar = mixerBarArea.reduced (12, 3);
         mixerToggle.setBounds (bar.removeFromLeft (120));
@@ -369,9 +376,12 @@ public:
         automateButton.setBounds (bar.removeFromLeft (130));
         bar.removeFromLeft (6);
         clearAutomationButton.setBounds (bar.removeFromLeft (190));
-        if (editComponent != nullptr)
-            editComponent->setBounds (r);
         countInOverlay.setBounds (r);
+        chordStrip.setVisible (currentSong.has_value());
+        if (chordStrip.isVisible())
+            chordStrip.setBounds (r.removeFromTop (chordStrip.idealHeight (getHeight())));
+        if (editComponent != nullptr)
+            VelodyUi::placeAt (*editComponent, r);
         countInOverlay.toFront (false);
     }
 
@@ -713,6 +723,30 @@ private:
         songInfo.setText (parts.joinIntoString (String (u8"  ·  ")), dontSendNotification);
     }
     SongInfo::ChordDisplay chordDisplay;
+    ChordStrip::Strip chordStrip;
+
+    // Song time of what's coming out of the speakers: the transport already counts the plugins' latency,
+    // not the interface's.
+    double heardSongTime()
+    {
+        if (edit == nullptr)
+            return 0;
+        auto& t = edit->getTransport();
+        double pos = t.getPosition().inSeconds();
+        if (auto* dev = engine.getDeviceManager().deviceManager.getCurrentAudioDevice(); dev != nullptr && t.isPlaying())
+            pos -= dev->getOutputLatencyInSamples() / jmax (1.0, dev->getCurrentSampleRate());
+        return pos * speed();
+    }
+
+    // The chords as they sound (transposed) on the big sign and the strip; the strip covers the trim.
+    void refreshChords()
+    {
+        auto heard = songMeta;
+        for (auto& c : heard.chords)
+            c.chord = SongKey::transposeChord (c.chord, semitones());
+        chordDisplay.setChords (heard.chords);
+        chordStrip.setBars (Bars::build (heard, trim.start > 0 ? trim.start : musicStart, trim.end.value_or (songLength)), trim.active());
+    }
     double musicStart = 0; // song time where the first sound is
 
     static inline const Identifier musicStartProp { "velodyMusicStart" }; // cached: decoding stems takes a moment
@@ -740,6 +774,7 @@ private:
             trim = *next;
             Trim::save (currentSong->dir, trim);
             refreshTrimButton();
+            refreshChords();
             status.setText (Trim::describe (trim), dontSendNotification);
         }).showMenuAsync (PopupMenu::Options().withTargetComponent (trimButton));
     }
@@ -908,7 +943,8 @@ private:
 
         songMeta = Metronome::readMeta (currentSong->dir);
         countInBox.setEnabled (songMeta.bpm > 0);
-        chordDisplay.setChords (songMeta.chords);
+        refreshChords();
+        resized(); // the strip grows
         songKey = SongKey::estimate (songMeta.chords);
         refreshPracticeControls();
         refreshClickTrack();
@@ -1208,7 +1244,7 @@ private:
         analysingOpenSong = song != nullptr && Setup::ready() && analysis->needs (song->dir);
         if (analysingOpenSong)
             analysis->prioritize (song->name);
-        chordDisplay.setChords (songMeta.chords);
+        refreshChords();
 
         edit->playInStopEnabled = true;
         edit->getTransport().addChangeListener (this);
@@ -1910,6 +1946,7 @@ private:
         }
         refreshPracticeControls();
         songLength = currentSong.has_value() ? SongEdit::contentLength (*edit) * speed() : 0.0;
+        refreshChords();
         refreshButtons();
     }
 

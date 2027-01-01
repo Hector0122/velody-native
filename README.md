@@ -17,7 +17,8 @@ Es la nueva versión de Velody: reemplaza a la app de Electron (`~/Developer/vel
 - **Metrónomo**: al abrir una canción ya analizada (con BPM en su `.velody`) se agrega una pista *Metrónomo* después de los stems, con los mismos clicks y acentos que el metrónomo de Electron (rejilla de beats, "el 1" manual o detectado). Se regenera cada vez que abres la canción; mute/volumen como cualquier pista.
 - **Inicio de la música**: al abrir una canción el cursor se coloca donde empieza a sonar (se salta el silencio inicial, como en Electron); **⏮ Inicio** regresa ahí.
 - **Tramo** (botón del transporte, los *trim points* de Electron; no corta el audio, solo marca): *La canción empieza aquí* / *La canción termina aquí* en el cursor y *Canción completa*, para saltarte una intro u outro larga. La canción abre en el inicio del recorte, ⏮ Inicio regresa ahí, la reproducción se detiene sola al cruzar el fin (no mientras grabas, y puedes seguir escuchando lo que está después si das Play ahí) y **Exportar** saca solo ese tramo. Se guarda en el `.velody` (`trimStart`/`trimEnd`, igual que Electron) y viaja con la nube; los archivos de audio no se tocan. El botón dice *Tramo ✓* cuando la canción tiene uno. (A diferencia de Electron, la línea de tiempo no sombrea lo que queda fuera.)
-- **Acordes**: a la derecha de la segunda fila, grande, el acorde que suena → el siguiente (del análisis del `.velody`; siguen la velocidad).
+- **Acordes**: a la derecha de la segunda fila, grande, el acorde que suena → el siguiente (del análisis del `.velody`; siguen la velocidad y el tono).
+- **Compases con acordes**: una franja entre los controles y las pistas que corre con la música bajo una línea fija: compases numerados y un bloque por acorde, tan ancho como dura (unos 3 compases por venir). Clic en un compás: salta a su inicio. Con tramo, se cuentan desde donde empieza. Solo 4/4.
 - **Count-in** (selector arriba): 1 o 2 compases de clicks sobre la rejilla de la canción antes de que entre, desde donde esté el cursor. Se guarda en el `.velody` de la canción (`playbackCountInBars`, igual que Electron), así que viaja con la nube.
 - **Count-in al grabar** (selector junto al sonido del metrónomo; sin count-in, 1, 2 o 4 compases, como Electron, 1 por defecto, recordado para todas las canciones): al dar **Grabar** suenan los clicks sobre la rejilla de la canción con la canción en silencio, y la toma empieza exactamente en el cursor (punch-in), así queda alineada y sin el count-in. Sin tempo detectado graba directo.
 - **Sonido del metrónomo** (selector junto al count-in): Woodblock, Beep, Clave o Cencerro. Se guarda para todas las canciones (`~/.config/Velody/Velody.settings` (antes quedaba en `~/Velody/`; se mueve solo)) y también lo usa el count-in.
@@ -102,6 +103,7 @@ Instala [yabridge](https://github.com/robbert-vdh/yabridge), agrega tus carpetas
 - `Source/PythonWorker.h` — lanza los scripts de Python y lee su JSON (con SIGTERM para cancelar).
 - `Source/SongMeta.h` — escribe el `.velody` igual que `updateMeta` de Electron.
 - `Source/SongInfo.h` — inicio de la música y acordes (port de `utils.ts`).
+- `Source/Bars.h`, `Source/ui/ChordStrip.h` — la canción por compases numerados con sus acordes, y la franja que los muestra (`docs/COMPASES.md`).
 - `Source/SongDelete.h` — quitar una canción (a la papelera, con validación de rutas).
 - `Source/Exporter.h` — render offline de la mezcla o de cada pista.
 - `Source/ImportQueue.h` — cola de importación (descargar → separar → analizar, uno a la vez, cancelable) y el menú *Importar*.

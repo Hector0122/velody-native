@@ -48,6 +48,15 @@ struct SongKeyTests : UnitTest
         expectEquals (describe (Key(), 0), String ("Original"));
         expectEquals (describe (Key(), -3), String ("-3 st"));
 
+        beginTest ("the chords move with the pitch, written in sharps like the analysis");
+        expectEquals (transposeChord ("Bm", 2), String ("C#m"));
+        expectEquals (transposeChord ("A#", -1), String ("A"));
+        expectEquals (transposeChord ("C", -1), String ("B"));
+        expectEquals (transposeChord ("Bb7", 3), String ("C#7"));
+        expectEquals (transposeChord ("G#m", 12), String ("G#m"));
+        expectEquals (transposeChord ("Bm", 0), String ("Bm"));
+        expectEquals (transposeChord ("N", 5), String ("N"));
+
         beginTest ("tempo: any target, e.g. 120 BPM practised at 110");
         expectWithinAbsoluteError (Metronome::clampSpeed (110.0 / 120.0) * 120.0, 110.0, 0.1);
         expectWithinAbsoluteError (Metronome::clampSpeed (100.0 / 143.0) * 143.0, 100.0, 0.1);
