@@ -81,6 +81,14 @@ namespace Trim
         return playing && ! recording && end && lastPos < *end && songPos >= *end;
     }
 
+    // A song reopens where it was left, unless that's at or past the end (it stops there when it finishes):
+    // Play would only give silence.
+    inline bool canReopenAt (const Range& r, double contentEnd, double songPos)
+    {
+        const auto end = playbackEnd (r, contentEnd);
+        return ! end || songPos < *end;
+    }
+
     // The export range in edit time (the edit runs at song time / speed).
     inline std::pair<double, double> renderRange (const Range& r, double editLength, double speed)
     {

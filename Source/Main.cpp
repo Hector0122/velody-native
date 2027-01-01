@@ -389,6 +389,7 @@ private:
     te::Engine engine { "Velody", std::make_unique<ExtendedUIBehaviour>(), nullptr };
     te::SelectionManager selectionManager { engine };
     std::unique_ptr<te::Edit> edit;
+    std::unique_ptr<SongEdit::CursorKeeper> cursorKeeper; // after `edit`: it goes first
     std::unique_ptr<EditComponent> editComponent;
 
     Theme::IconButton songsButton { "Canciones", Theme::Icon::songs }, projectsButton { "Proyectos", Theme::Icon::projects },
@@ -1189,11 +1190,13 @@ private:
             if (editComponent != nullptr && editComponent->isShowing())
                 Desktop::getInstance().getAnimator().fadeOut (editComponent.get(), 220);
             editComponent = nullptr;
+            cursorKeeper = nullptr;
             edit = nullptr;
         }
 
         const bool isNew = ! f.existsAsFile();
         edit = SongEdit::openOrCreate (engine, f);
+        cursorKeeper = std::make_unique<SongEdit::CursorKeeper> (*edit);
         if (isNew && song != nullptr)
             SongEdit::addStemTracks (*edit, song->stems);
 
@@ -1235,8 +1238,9 @@ private:
                 edit->state.setProperty (musicStartProp, SongInfo::findMusicStart (song->stems, engine.getAudioFileFormatManager().readFormatManager), nullptr);
             musicStart = edit->state[musicStartProp];
             // Where you left it (saved with the edit), else where the music starts.
-            if (edit->state.hasProperty (cursorProp))
-                edit->getTransport().setPosition (te::TimePosition::fromSeconds ((double) edit->state[cursorProp]));
+            const double saved = edit->state.getProperty (cursorProp, -1.0);
+            if (saved >= 0 && Trim::canReopenAt (trim, SongEdit::contentLength (*edit) * speed(), saved * speed()))
+                edit->getTransport().setPosition (te::TimePosition::fromSeconds (saved));
             else
                 goToMusicStart();
         }

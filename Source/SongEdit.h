@@ -39,6 +39,23 @@ namespace SongEdit
         return te::Edit::createEdit (std::move (o));
     }
 
+    // Keeps the cursor where it is when Tracktion makes a new playback context (song opened, audio device
+    // reopened, after an export): the first block of a new context sends its playhead to beat 0, and the
+    // transport follows it. A posted position is applied after that, in the same block.
+    struct CursorKeeper : te::TransportControl::Listener
+    {
+        explicit CursorKeeper (te::Edit& e) : transport (e.getTransport()) { transport.addListener (this); }
+        ~CursorKeeper() override { transport.removeListener (this); }
+
+        void playbackContextChanged() override
+        {
+            if (auto* context = transport.getCurrentPlaybackContext())
+                context->postPosition (transport.getPosition());
+        }
+
+        te::TransportControl& transport;
+    };
+
     // Tracks that belong to the song (stems + click), never armed for recording.
     inline bool isSongTrack (const String& name) { return Library::isStemName (name) || name == clickTrackName; }
 
